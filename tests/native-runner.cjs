@@ -107,6 +107,7 @@ async function run() {
       assert.equal(configuration.get('repositoryScanMaxDepth'), 2);
       assert.equal(configuration.get('openRepositoryInParentFolders'), 'never');
       assert.equal(configuration.get('mergeEditor'), true);
+      assert.equal(configuration.get('discardUntrackedChangesToTrash'), false);
     });
     await check('two native repositories and all expected RepoLens files', async () => {
       await repolens.refresh();
@@ -195,7 +196,8 @@ async function run() {
     await check('changelist commands register and logical grouping preserves native Git content', async () => {
       const commands = await vscode.commands.getCommands(true);
       for (const command of ['createChangelist', 'renameChangelist', 'deleteChangelist', 'activateChangelist',
-        'moveToChangelist', 'commitSelected', 'stashSelected']) {
+        'moveToChangelist', 'commitSelected', 'stashSelected', 'discardSelected',
+        'fetch', 'pull', 'push', 'switchBranch']) {
         assert.ok(commands.includes(`repolens.${command}`), `Missing ${command} command`);
       }
       const { ChangelistStore } = require('../src/changelists');
@@ -224,7 +226,7 @@ async function run() {
     });
 
     const workflowFixtures = fixture.workflowRepositories || [];
-    assert.equal(workflowFixtures.length, 2, 'Native selected workflows require their two owned repositories');
+    assert.equal(workflowFixtures.length, 3, 'Native selected workflows require their three owned repositories');
     for (const owned of workflowFixtures) {
       const relative = path.relative(path.dirname(fixturePath), owned.path);
       assert.ok(relative && !relative.startsWith('..') && !path.isAbsolute(relative), 'Selected workflow fixture must stay in the owned control directory');
@@ -269,7 +271,8 @@ async function run() {
     });
     const commitFixture = workflowFixtures.find(item => item.name === 'selected-commit');
     const stashFixture = workflowFixtures.find(item => item.name === 'selected-stash');
-    assert.ok(commitFixture && stashFixture);
+    const discardFixture = workflowFixtures.find(item => item.name === 'selected-discard');
+    assert.ok(commitFixture && stashFixture && discardFixture);
 
     await check('selected commit uses full chosen files and rename paths while preserving another partial index', async () => {
       const repo = liveRepository(commitFixture.path);
@@ -319,6 +322,61 @@ async function run() {
       assert.equal(await readGit(beta.path, 'status', '--porcelain=v1'), betaBefore);
       result.selectedStash = { stagedAndWorkingStored: true, untrackedStored: true, unrelatedIndexAndWorkingPreserved: true };
       result.selectedWorkflowPrompts = workflowUi.confirmations;
+    });
+
+    await check('selected discard restores chosen tracked content to its index and deletes only the chosen untracked file', async () => {
+      const repo = liveRepository(discardFixture.path);
+      const head = (await readGit(discardFixture.path, 'rev-parse', 'HEAD')).trim();
+      const selectedIndex = await readGit(discardFixture.path, 'show', ':selected.txt');
+      const unselectedIndex = await readGit(discardFixture.path, 'show', ':unselected.txt');
+      const unselectedWorking = await fs.readFile(discardFixture.unselected, 'utf8');
+      const stagedBefore = await readGit(discardFixture.path, 'diff', '--cached');
+      const discardUi = { confirmations: [], info: [], errors: [], refreshes: 0 };
+      const { createActions } = require('../src/actions');
+      const actions = createActions({
+        vscode: {
+          FileType: vscode.FileType,
+          workspace: vscode.workspace,
+          commands: vscode.commands,
+          window: {
+            showWarningMessage: async (message, options, action) => {
+              discardUi.confirmations.push({ message, detail: options.detail, modal: options.modal });
+              return action;
+            },
+            showInformationMessage: async message => { discardUi.info.push(message); },
+            showErrorMessage: async message => { discardUi.errors.push(message); },
+          },
+        },
+        getGit: () => git,
+        getSelectedNodes: () => [fileNode(repo, discardFixture.selected), fileNode(repo, discardFixture.untracked)],
+        refresh: async () => { discardUi.refreshes++; await repolens.refresh(); },
+      });
+
+      await actions.discardSelected();
+
+      assert.deepEqual(discardUi.errors, []);
+      assert.deepEqual(discardUi.info, []);
+      assert.equal(discardUi.confirmations.length, 1);
+      assert.equal(discardUi.confirmations[0].modal, true);
+      assert.ok(discardUi.confirmations[0].detail.includes('selected.txt'));
+      assert.ok(discardUi.confirmations[0].detail.includes('untracked name.txt'));
+      assert.ok(!discardUi.confirmations[0].detail.includes('unselected.txt'));
+      assert.equal(discardUi.refreshes, 1);
+      assert.equal(await fs.readFile(discardFixture.selected, 'utf8'), selectedIndex);
+      await assert.rejects(fs.access(discardFixture.untracked));
+      assert.equal(await readGit(discardFixture.path, 'show', ':selected.txt'), selectedIndex);
+      assert.equal(await readGit(discardFixture.path, 'show', ':unselected.txt'), unselectedIndex);
+      assert.equal(await fs.readFile(discardFixture.unselected, 'utf8'), unselectedWorking);
+      assert.equal(await readGit(discardFixture.path, 'diff', '--cached'), stagedBefore);
+      assert.equal((await readGit(discardFixture.path, 'rev-parse', 'HEAD')).trim(), head);
+      assert.equal((await readGit(discardFixture.path, 'diff', '--name-only')).trim(), 'unselected.txt');
+      assert.equal(await readGit(alpha.path, 'status', '--porcelain=v1'), alphaBefore);
+      assert.equal(await readGit(beta.path, 'status', '--porcelain=v1'), betaBefore);
+      result.selectedDiscard = {
+        workingRestoredToIndex: true, untrackedRemoved: true,
+        selectedIndexPreserved: true, unrelatedIndexAndWorkingPreserved: true,
+        confirmation: discardUi.confirmations[0],
+      };
     });
 
     result.ok = true;

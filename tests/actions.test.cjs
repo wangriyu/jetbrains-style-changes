@@ -14,7 +14,8 @@ function uri(fsPath) {
 }
 
 function fixture(options = {}) {
-    const calls = { clean: [], revert: [], commands: [], warning: [], info: [], errors: [], diff: [], refresh: 0, wrappers: [] };
+    const calls = { clean: [], revert: [], commands: [], warning: [], info: [], errors: [], diff: [], picks: [], refresh: 0, wrappers: [] };
+    const selected = options.selected || [];
     const file = uri('/workspace/repo/file.go');
     const repositories = options.repositories || [{
         rootUri: uri('/workspace/repo'),
@@ -41,12 +42,24 @@ function fixture(options = {}) {
         }
     };
     const vscode = {
+        FileType: { File: 1, Directory: 2, SymbolicLink: 64 },
         commands: { async executeCommand(command, ...args) {
             if (options.commandError) throw new Error(options.commandError);
             calls.commands.push({ command, args });
         } },
-        workspace: { getConfiguration() { return { get(key, fallback) { return options.trash ?? fallback; } }; } },
+        workspace: {
+            textDocuments: options.textDocuments || [],
+            fs: { async stat(uri) {
+                return options.stat ? options.stat(uri) : { type: 1, size: 10, mtime: 1, ctime: 1 };
+            } },
+            getConfiguration() { return { get(key, fallback) { return options.trash ?? fallback; } }; }
+        },
         window: {
+            async showQuickPick(items, details) {
+                calls.picks.push({ items, details });
+                if (options.onPick) return options.onPick(items);
+                return options.cancelPick ? undefined : items[options.pickIndex || 0];
+            },
             async showWarningMessage(message, details, action) {
                 calls.warning.push({ message, details, action });
                 if (options.onConfirm) return options.onConfirm({ repositories, action, calls });
@@ -64,10 +77,11 @@ function fixture(options = {}) {
     new Function('require', 'module', 'exports', source)(name => name === './changes' ? changes : name === './i18n' ? require('../src/i18n') : require(name), module, module.exports);
     const actions = module.exports.createActions({
         vscode, getGit: () => options.noGit ? undefined : api,
+        getSelectedNodes: () => selected,
         refresh: async () => { calls.refresh++; }
     });
     const node = { type: 'file', repoKey: repositories[0].rootUri.toString(), kind: 'working', uri: file, change: { status: 18 } };
-    return { actions, calls, node, api, vscode, repositories, file };
+    return { actions, calls, node, api, vscode, repositories, file, selected };
 }
 
 test('discard uses live state, one absolute path, and stable roots across new Git API wrappers', async () => {
@@ -271,4 +285,184 @@ test('Git and editor errors are reported and do not refresh after failed mutatio
         assert.equal(f.calls.refresh, 0, action);
         assert.match(f.calls.errors[0], /失败/);
     }
+});
+
+test('discardSelected cleans checked working files once and leaves staged and unchecked paths alone', async () => {
+    const f = fixture();
+    const untracked = uri('/workspace/repo/file_test.go');
+    const unchecked = uri('/workspace/repo/keep.go');
+    const stagedOnly = uri('/workspace/repo/staged.go');
+    const conflict = uri('/workspace/repo/conflict.go');
+    const state = f.repositories[0].state;
+    state.workingTreeChanges.push({ uri: unchecked, status: 5 });
+    state.untrackedChanges.push({ uri: untracked, status: 7 });
+    state.indexChanges.push({ uri: f.file, status: 0 }, { uri: stagedOnly, status: 1 });
+    state.mergeChanges.push({ uri: conflict, status: 16 });
+    f.selected.push(f.node, { ...f.node }, { ...f.node, uri: untracked },
+        { ...f.node, kind: 'index' }, { ...f.node, kind: 'index', uri: stagedOnly },
+        { ...f.node, kind: 'conflict', uri: conflict });
+
+    await f.actions.discardSelected();
+
+    assert.equal(f.calls.clean.length, 1);
+    assert.equal(f.calls.clean[0].root, f.node.repoKey);
+    assert.deepEqual(f.calls.clean[0].paths.slice().sort(), [f.file.fsPath, untracked.fsPath].sort());
+    assert.equal(f.calls.warning.length, 1);
+    assert.equal(f.calls.warning[0].details.modal, true);
+    const detail = f.calls.warning[0].details.detail;
+    assert.ok(detail.includes('file.go'));
+    assert.ok(detail.includes('file_test.go'));
+    assert.ok(!detail.includes('keep.go'));
+    assert.ok(!detail.includes('staged.go'));
+    assert.match(detail, /暂存.*保留|保留.*暂存/);
+    assert.match(detail, /废纸篓/);
+    assert.equal(f.calls.refresh, 1);
+    assert.deepEqual(f.calls.revert, []);
+    assert.deepEqual(f.calls.errors, []);
+    assert.equal(state.indexChanges.length, 2);
+});
+
+test('discardSelected warns about permanent untracked deletion when Trash is disabled', async () => {
+    const f = fixture({ trash: false });
+    f.repositories[0].state.workingTreeChanges = [];
+    f.repositories[0].state.untrackedChanges = [{ uri: f.file, status: 7 }];
+    f.selected.push(f.node);
+
+    await f.actions.discardSelected();
+
+    assert.match(f.calls.warning[0].details.detail, /永久删除/);
+    assert.deepEqual(f.calls.clean, [{ root: f.node.repoKey, paths: [f.file.fsPath] }]);
+});
+
+test('discardSelected requires eligible checked files and never uses the active editor as a fallback', async () => {
+    for (const kind of [undefined, 'index', 'conflict']) {
+        const f = fixture();
+        if (kind) f.selected.push({ ...f.node, kind });
+
+        await f.actions.discardSelected();
+
+        assert.equal(f.calls.clean.length + f.calls.warning.length + f.calls.commands.length, 0);
+        assert.equal(f.calls.info.length, 1);
+    }
+});
+
+test('discardSelected cancellation keeps the entire batch untouched', async () => {
+    const f = fixture({ cancel: true });
+    const other = uri('/workspace/repo/other.go');
+    f.repositories[0].state.workingTreeChanges.push({ uri: other, status: 5 });
+    f.selected.push(f.node, { ...f.node, uri: other });
+
+    await f.actions.discardSelected();
+
+    assert.equal(f.calls.warning.length, 1);
+    assert.equal(f.calls.clean.length, 0);
+    assert.equal(f.calls.refresh, 0);
+});
+
+test('discardSelected revalidates every checked file before cleaning the batch', async () => {
+    for (const after of ['missing', 'status', 'conflict', 'submodule']) {
+        const f = fixture({ onConfirm({ repositories, action }) {
+            const state = repositories[0].state;
+            const other = state.workingTreeChanges[1];
+            if (after === 'missing') state.workingTreeChanges.pop();
+            if (after === 'status') other.status = 7;
+            if (after === 'conflict') state.mergeChanges.push({ uri: other.uri, status: 16 });
+            if (after === 'submodule') state.submodules.push({ path: 'other.go' });
+            return action;
+        } });
+        const other = uri('/workspace/repo/other.go');
+        f.repositories[0].state.workingTreeChanges.push({ uri: other, status: 5 });
+        f.selected.push(f.node, { ...f.node, uri: other });
+
+        await f.actions.discardSelected();
+
+        assert.equal(f.calls.warning.length, 1, after);
+        assert.equal(f.calls.clean.length, 0, after);
+        assert.equal(f.calls.info.length, 1, after);
+    }
+});
+
+test('discardSelected rejects stale checked paths before showing the confirmation', async () => {
+    const f = fixture();
+    f.selected.push(f.node, { ...f.node, uri: uri('/workspace/repo/missing.go') });
+
+    await f.actions.discardSelected();
+
+    assert.equal(f.calls.clean.length + f.calls.warning.length, 0);
+    assert.equal(f.calls.info.length, 1);
+});
+
+test('discardSelected blocks unsaved selected documents before and during confirmation', async () => {
+    for (const dirtyBefore of [true, false]) {
+        const document = { uri: uri('/workspace/repo/file.go'), isDirty: dirtyBefore };
+        const f = fixture({ textDocuments: [document], onConfirm({ action }) {
+            document.isDirty = true;
+            return action;
+        } });
+        f.selected.push(f.node);
+
+        await f.actions.discardSelected();
+
+        assert.equal(f.calls.warning.length, dirtyBefore ? 0 : 1);
+        assert.equal(f.calls.clean.length, 0);
+        assert.equal(f.calls.info.length, 1);
+    }
+});
+
+test('discardSelected allows unsaved unrelated documents', async () => {
+    const f = fixture({ textDocuments: [{ uri: uri('/workspace/repo/keep.go'), isDirty: true }] });
+    f.selected.push(f.node);
+
+    await f.actions.discardSelected();
+
+    assert.equal(f.calls.clean.length, 1);
+    assert.deepEqual(f.calls.info, []);
+});
+
+test('discardSelected prompts for one repository and confirms only its checked paths', async () => {
+    const first = uri('/workspace/repo/file.go');
+    const second = uri('/workspace/other/second.go');
+    const repositories = [
+        { rootUri: uri('/workspace/repo'), state: { workingTreeChanges: [{ uri: first, status: 5 }] } },
+        { rootUri: uri('/workspace/other'), state: { workingTreeChanges: [{ uri: second, status: 5 }] } }
+    ];
+    const f = fixture({ repositories, onPick: items => items.find(item => item.label.includes('other')) });
+    f.selected.push(f.node, { ...f.node, repoKey: repositories[1].rootUri.toString(), uri: second });
+
+    await f.actions.discardSelected();
+
+    assert.equal(f.calls.picks.length, 1);
+    assert.equal(f.calls.picks[0].items.length, 2);
+    assert.equal(f.calls.warning.length, 1);
+    assert.deepEqual(f.calls.clean, [{ root: repositories[1].rootUri.toString(), paths: [second.fsPath] }]);
+    assert.ok(f.calls.warning[0].details.detail.includes('second.go'));
+    assert.ok(!f.calls.warning[0].details.detail.includes('file.go'));
+});
+
+test('discardSelected cancelling repository selection does not show a destructive confirmation', async () => {
+    const second = uri('/workspace/other/second.go');
+    const repositories = [
+        { rootUri: uri('/workspace/repo'), state: { workingTreeChanges: [{ uri: uri('/workspace/repo/file.go'), status: 5 }] } },
+        { rootUri: uri('/workspace/other'), state: { workingTreeChanges: [{ uri: second, status: 5 }] } }
+    ];
+    const f = fixture({ repositories, cancelPick: true });
+    f.selected.push(f.node, { ...f.node, repoKey: repositories[1].rootUri.toString(), uri: second });
+
+    await f.actions.discardSelected();
+
+    assert.equal(f.calls.picks.length, 1);
+    assert.equal(f.calls.warning.length + f.calls.clean.length, 0);
+    assert.equal(f.calls.refresh, 0);
+});
+
+test('discardSelected reports native Git failures without attempting a broader cleanup', async () => {
+    const f = fixture({ cleanError: 'selected clean failed' });
+    f.selected.push(f.node);
+
+    await f.actions.discardSelected();
+
+    assert.equal(f.calls.warning.length, 1);
+    assert.equal(f.calls.errors.length, 1);
+    assert.match(f.calls.errors[0], /selected clean failed/);
+    assert.equal(f.calls.commands.length + f.calls.revert.length, 0);
 });

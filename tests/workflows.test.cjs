@@ -291,3 +291,88 @@ test('errors surface without falling back to another repository or operation', a
         assert.equal(f.calls.refresh, 0, fail);
     }
 });
+
+const repositoryOperations = [
+    ['fetch', 'git.fetch'],
+    ['pull', 'git.pull'],
+    ['push', 'git.push'],
+    ['switchBranch', 'git.checkout']
+];
+
+test('repository operations delegate the explicit root to the corresponding native Git command', async () => {
+    for (const [operation, command] of repositoryOperations) {
+        const f = fixture();
+        await f.workflows[operation](f.repoNode);
+        assert.deepEqual(f.calls.commands, [{ command, args: [f.repositories[0].rootUri] }], operation);
+        assert.equal(f.calls.status, 1, operation);
+        assert.equal(f.calls.refresh, 1, operation);
+        assert.equal(f.calls.picks.length + f.calls.warnings.length + f.calls.inputs.length, 0, operation);
+        assert.equal(f.calls.add.length + f.calls.revert.length + f.calls.commit.length, 0, operation);
+    }
+});
+
+test('repository operations include clean repos and use only the explicitly chosen repository', async () => {
+    for (const [operation, command] of repositoryOperations) {
+        const clean = { rootUri: uri('/workspace/clean'), state: { HEAD: { name: 'main' } } };
+        const f = fixture({ pick(items) { return items.find(item => item.repoKey === clean.rootUri.toString()); } });
+        f.repositories.push(clean);
+        await f.workflows[operation]();
+        assert.equal(f.calls.picks.length, 1, operation);
+        assert.equal(f.calls.picks[0].items.length, 2, operation);
+        assert.deepEqual(f.calls.commands, [{ command, args: [clean.rootUri] }], operation);
+        assert.equal(f.calls.picks[0].items[1].description, 'main', operation);
+        assert.equal(f.calls.picks[0].items[1].detail, clean.rootUri.fsPath, operation);
+    }
+});
+
+test('repository operation cancellation, invalid nodes and unavailable Git perform no native action', async () => {
+    for (const [operation] of repositoryOperations) {
+        const cancelled = fixture({ cancel: 'pick' });
+        await cancelled.workflows[operation]();
+        assert.equal(cancelled.calls.commands.length + cancelled.calls.refresh, 0, operation);
+        const missing = fixture({ noGit: true });
+        await missing.workflows[operation]();
+        assert.equal(missing.calls.commands.length + missing.calls.picks.length, 0, operation);
+        for (const node of [null, {}, { type: 'repo', repoKey: 'file:///missing' }]) {
+            const f = fixture();
+            await f.workflows[operation](node);
+            assert.equal(f.calls.commands.length + f.calls.picks.length + f.calls.refresh, 0, operation);
+            assert.equal(f.calls.info.length, 1, operation);
+        }
+    }
+});
+
+test('repository operations reject closed repositories after selection or status refresh', async () => {
+    for (const [operation] of repositoryOperations) {
+        const duringPick = fixture({ pick(items, count, repositories) {
+            repositories.splice(0);
+            return items[0];
+        } });
+        await duringPick.workflows[operation]();
+        assert.equal(duringPick.calls.commands.length + duringPick.calls.refresh, 0, operation);
+        const duringStatus = fixture({ onStatus(repositories) { repositories.splice(0); } });
+        await duringStatus.workflows[operation](duringStatus.repoNode);
+        assert.equal(duringStatus.calls.commands.length + duringStatus.calls.refresh, 0, operation);
+        assert.equal(duringStatus.calls.info.length, 1, operation);
+    }
+});
+
+test('repository operations resolve file targets and never follow stale parent repository keys', async () => {
+    const f = fixture();
+    const child = { rootUri: uri('/workspace/repo/child'), state: { workingTreeChanges: [change('/workspace/repo/child/a.go', 5)] } };
+    f.repositories.push(child);
+    const node = f.node('a.go', 'working', child);
+    await f.workflows.fetch({ ...node, repoKey: f.repoNode.repoKey });
+    assert.equal(f.calls.commands.length, 0);
+    await f.workflows.fetch(node);
+    assert.deepEqual(f.calls.commands, [{ command: 'git.fetch', args: [child.rootUri] }]);
+});
+
+test('native repository command errors are reported without a fallback or success refresh', async () => {
+    for (const [operation] of repositoryOperations) {
+        const f = fixture({ fail: 'command' });
+        await f.workflows[operation](f.repoNode);
+        assert.equal(f.calls.errors.length, 1, operation);
+        assert.equal(f.calls.commands.length + f.calls.refresh, 0, operation);
+    }
+});

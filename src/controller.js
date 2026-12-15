@@ -62,7 +62,10 @@ class RepoLensController {
     this.disposables.push(this.output);
     const dependencies = {
       vscode, getGit: () => this.disposed ? undefined : this.api,
-      refresh: async () => { this.selection.clear(); this.refreshFromGit(true); },
+      refresh: async ({ keepSelection = false } = {}) => {
+        if (!keepSelection) this.selection.clear();
+        this.refreshFromGit(true);
+      },
       getSelectedNodes: () => this.selectedNodes(),
       getNodeFiles: node => this.nodeFiles(node)
     };
@@ -134,6 +137,7 @@ class RepoLensController {
       'repolens.openChange': node => this.openChange(node),
       'repolens.openFile': node => this.actions.openFile(node),
       'repolens.discard': node => this.actions.discard(node),
+      'repolens.discardSelected': () => this.actions.discardSelected(),
       'repolens.unstage': node => this.actions.unstage(node),
       'repolens.stage': node => this.workflows.stage(node),
       'repolens.stageSelected': () => this.workflows.stageSelected(),
@@ -149,6 +153,10 @@ class RepoLensController {
       'repolens.moveToChangelist': node => this.moveToChangelist(node),
       'repolens.createStash': node => this.workflows.createStash(node),
       'repolens.applyStash': node => this.workflows.applyStash(node),
+      'repolens.fetch': node => this.workflows.fetch(node),
+      'repolens.pull': node => this.workflows.pull(node),
+      'repolens.push': node => this.workflows.push(node),
+      'repolens.switchBranch': node => this.workflows.switchBranch(node),
       'repolens.filter': () => this.chooseFilter(),
       'repolens.clearFilter': () => this.applyFilter('', 'all'),
       'repolens.showTree': () => this.setLayout('tree'),
@@ -199,7 +207,7 @@ class RepoLensController {
     const repositories = this.api.repositories || [];
     for (const repo of repositories) this.attach(repo);
     const snapshots = collectRepositories(repositories);
-    const current = JSON.stringify([signature(snapshots), [...this.initializedRepositories].sort()]);
+    const current = JSON.stringify([signature(snapshots), [...this.initializedRepositories].sort(), repositories.length]);
     const stateChanged = this.lastGitState !== this.api.state;
     this.lastGitState = this.api.state;
     if (!force && this.lastSignature === current && !stateChanged) return;
@@ -263,7 +271,10 @@ class RepoLensController {
     const contexts = {
       'repolens.hasSelection': selected.length > 0,
       'repolens.hasWorkingSelection': selected.some(node => node.kind === 'working'),
+      'repolens.hasDiscardableSelection': selected.some(node => node.kind === 'working'
+        && !this.submodules?.get(node.repoKey)?.has(node.uri.fsPath)),
       'repolens.hasIndexSelection': selected.some(node => node.kind === 'index'),
+      'repolens.hasRepositories': Boolean(this.api.repositories?.length),
       'repolens.hasFilter': Boolean(this.filterText || this.filterStatus !== 'all'),
       'repolens.grouping': this.grouping,
       'repolens.layout': this.mode

@@ -99,7 +99,7 @@ def prepare_fixture(base: Path) -> tuple[Path, dict, dict[str, str]]:
     workflow_root = control / "selected-workflows"
     workflow_root.mkdir()
     workflow_repositories = []
-    for name in ("selected-commit", "selected-stash"):
+    for name in ("selected-commit", "selected-stash", "selected-discard"):
         baseline = {"selected.txt": "selected baseline\n", "unselected.txt": "unselected baseline\n",
                     "old name.txt": "rename baseline\n"}
         repository = initialize(name, baseline, workflow_root)
@@ -121,6 +121,7 @@ def prepare_fixture(base: Path) -> tuple[Path, dict, dict[str, str]]:
         "git.repositoryScanMaxDepth": 2,
         "git.openRepositoryInParentFolders": "never",
         "git.mergeEditor": True,
+        "git.discardUntrackedChangesToTrash": False,
         "git.autofetch": False,
         "workbench.startupEditor": "none",
     }, indent=2), encoding="utf-8")

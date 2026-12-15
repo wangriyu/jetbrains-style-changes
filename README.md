@@ -34,7 +34,7 @@ Review multi-repository changes and a file diff together in the native Source Co
 2. Open **Source Control**. In its `…` menu, enable **All Changes** if the view is hidden. The native Changes and Repositories views remain available in the same container.
 3. Click a file to review its diff. Use the title-bar filter or grouping controls to narrow the view.
 4. To organize a task, choose **New Changelist…** in the view's `…` menu. New changes enter the active list; existing files retain their assignment. Move or drag files into the desired list.
-5. Check the files to operate on, then choose stage, selected-file commit or selected-file Stash. Review the repository, branch and path list in the confirmation.
+5. Check the files to operate on, then choose stage, selected-file commit, selected-file Stash or discard. Review the repository, branch and path list in the confirmation.
 
 You can also run **JetBrains-style Changes: Open JetBrains-style Changes** from the Command Palette.
 
@@ -47,6 +47,16 @@ A selection spanning multiple repositories requires choosing one repository befo
 Selected-file Stash records preserve the selected index, working-tree and untracked snapshots. Use `git stash apply --index` when you want Git to restore the original staging state. Native repository-level Stash commands remain available.
 
 Save selected dirty editor documents before committing or stashing them. Selected-file operations wait for a clear Git state: unresolved conflicts, an in-progress merge/rebase/cherry-pick, or an existing index lock prevent the action. Changes to selected file contents or repository state during confirmation require a refresh and retry.
+
+## Discard selected changes
+
+Check working-tree files and choose **Discard Selected Changes…** from the **All Changes** `…` menu or the Command Palette. The action restores tracked files to their index version and removes selected untracked files according to `git.discardUntrackedChangesToTrash`. Staged changes are preserved. Review the repository, branch and paths before confirming. A selection spanning repositories requires choosing one repository per invocation.
+
+You can assign a shortcut to `repolens.discardSelected` in Keyboard Shortcuts.
+
+## Repository actions
+
+Choose **Fetch from Remote…**, **Pull from Remote…**, **Push to Remote…** or **Switch Branch…** from a repository's context menu. The **All Changes** `…` menu and the Command Palette let you choose the target from all open repositories by path and current branch. Follow the native VS Code Git prompts to complete the operation.
 
 ## Settings
 
@@ -88,6 +98,8 @@ The Marketplace extension ID is **`wangriyu.jetbrains-style-changes`**. If you u
 - 勾选和移动文件只改变选择范围或逻辑分组，不自动执行 `git add`。
 - **提交所选文件完整内容**会包含这些文件里尚未暂存的修改。若只想提交已暂存片段，使用**提交此仓库的已暂存文件**。
 - **仅 Stash 所选文件**保存所选路径的暂存、未暂存与未跟踪内容，保留其他文件的状态；需要恢复原暂存状态时使用 `git stash apply --index`。
+- 勾选工作区文件，在 **全部变更** 的 `…` 菜单或命令面板选择 **放弃所选更改…**，确认仓库、分支和路径后执行。已跟踪文件恢复到暂存区版本，未跟踪文件按 `git.discardUntrackedChangesToTrash` 设置移除，已暂存更改会保留。跨仓勾选时每次选择一个仓库。可在键盘快捷方式中为 `repolens.discardSelected` 绑定快捷键。
+- 右键仓库行可直接运行 **从远端获取…**、**从远端拉取…**、**推送到远端…** 或 **切换分支…**。也可通过 **全部变更** 的 `…` 菜单或命令面板，按路径和当前分支从已打开的仓库中选择目标，再按 VS Code 原生 Git 提示完成操作。
 - 多仓选择在提交或 Stash 前需要选定一个仓库；冲突始终置顶，点击文件打开原生 diff。
 - 默认扫描深度为 `2`。更深或隐藏仓库可通过 `repolens.additionalRepositories` 登记精确相对路径。
 
