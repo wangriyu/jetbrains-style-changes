@@ -1,3 +1,8 @@
+# 0.2.5
+
+- Discard checked working-tree changes from the All Changes menu. Review the repository and file list before confirming. Staged changes are preserved.
+- Fetch, pull, push, and switch branches for a selected repository through VS Code's built-in Git commands.
+
 # 0.2.4
 
 - Add public source repository and issue-report links.

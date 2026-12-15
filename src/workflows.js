@@ -161,6 +161,18 @@ function createWorkflows({ vscode, getGit, refresh, getSelectedNodes, getNodeFil
         return findRepo(repoKey);
     }
 
+    async function repositoryOperation(node, command, label, prompt) {
+        return run(label, async () => {
+            const selected = await chooseRepo(node, () => true, t(prompt));
+            if (!selected) return node === undefined ? undefined : stale();
+            const repo = await syncRepo(keyOf(selected));
+            if (!repo) return stale();
+            await vscode.commands.executeCommand(command, repo.rootUri);
+            await refresh({ keepSelection: true });
+            return undefined;
+        });
+    }
+
     function canCommit(repo) {
         return repo && list(repo.state.indexChanges).length > 0 && !hasConflict(repo) && !repo.state.rebaseCommit;
     }
@@ -338,6 +350,10 @@ function createWorkflows({ vscode, getGit, refresh, getSelectedNodes, getNodeFil
     }
 
     return { stage, stageSelected, unstageSelected, commit, createStash, applyStash,
+        fetch: node => repositoryOperation(node, 'git.fetch', 'Fetch from remote', 'Select a repository to fetch from remote'),
+        pull: node => repositoryOperation(node, 'git.pull', 'Pull from remote', 'Select a repository to pull from remote'),
+        push: node => repositoryOperation(node, 'git.push', 'Push to remote', 'Select a repository to push to remote'),
+        switchBranch: node => repositoryOperation(node, 'git.checkout', 'Switch branch', 'Select a repository to switch branches'),
         commitSelected: node => selectedOperation('commit', node),
         stashSelected: node => selectedOperation('stash', node) };
 }

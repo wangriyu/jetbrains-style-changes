@@ -2,7 +2,7 @@
   "name": "jetbrains-style-changes",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "publisher": "wangriyu",
   "license": "MIT",
   "engines": {
@@ -120,6 +120,13 @@
         "icon": "$(discard)"
       },
       {
+        "command": "repolens.discardSelected",
+        "title": "%command.discardSelected%",
+        "category": "%command.category%",
+        "icon": "$(discard)",
+        "enablement": "repolens.hasDiscardableSelection"
+      },
+      {
         "command": "repolens.unstage",
         "title": "%command.unstage%",
         "category": "%command.category%",
@@ -160,6 +167,34 @@
         "title": "%command.applyStash%",
         "category": "%command.category%",
         "icon": "$(unarchive)"
+      },
+      {
+        "command": "repolens.fetch",
+        "title": "%command.fetch%",
+        "category": "%command.category%",
+        "icon": "$(cloud-download)",
+        "enablement": "repolens.hasRepositories"
+      },
+      {
+        "command": "repolens.pull",
+        "title": "%command.pull%",
+        "category": "%command.category%",
+        "icon": "$(arrow-down)",
+        "enablement": "repolens.hasRepositories"
+      },
+      {
+        "command": "repolens.push",
+        "title": "%command.push%",
+        "category": "%command.category%",
+        "icon": "$(arrow-up)",
+        "enablement": "repolens.hasRepositories"
+      },
+      {
+        "command": "repolens.switchBranch",
+        "title": "%command.switchBranch%",
+        "category": "%command.category%",
+        "icon": "$(git-branch)",
+        "enablement": "repolens.hasRepositories"
       },
       {
         "command": "repolens.previousChange",
@@ -274,7 +309,7 @@
         {
           "command": "repolens.clearSelection",
           "when": "view == repolens.changes && repolens.hasSelection",
-          "group": "3_selection@3"
+          "group": "3_selection@4"
         },
         {
           "command": "repolens.clearFilter",
@@ -295,6 +330,26 @@
           "command": "repolens.applyStash",
           "when": "view == repolens.changes",
           "group": "4_repository@3"
+        },
+        {
+          "command": "repolens.fetch",
+          "when": "view == repolens.changes && repolens.hasRepositories",
+          "group": "4_repository@4"
+        },
+        {
+          "command": "repolens.pull",
+          "when": "view == repolens.changes && repolens.hasRepositories",
+          "group": "4_repository@5"
+        },
+        {
+          "command": "repolens.push",
+          "when": "view == repolens.changes && repolens.hasRepositories",
+          "group": "4_repository@6"
+        },
+        {
+          "command": "repolens.switchBranch",
+          "when": "view == repolens.changes && repolens.hasRepositories",
+          "group": "4_repository@7"
         },
         {
           "command": "repolens.showDiagnostics",
@@ -325,6 +380,11 @@
           "command": "repolens.stashSelected",
           "when": "view == repolens.changes && repolens.hasSelection",
           "group": "3_selection@2"
+        },
+        {
+          "command": "repolens.discardSelected",
+          "when": "view == repolens.changes && repolens.hasDiscardableSelection",
+          "group": "3_selection@3"
         }
       ],
       "view/item/context": [
@@ -399,6 +459,26 @@
           "group": "4_repository@3"
         },
         {
+          "command": "repolens.fetch",
+          "when": "view == repolens.changes && (viewItem == repolens.repo || viewItem == repolens.repoStaged)",
+          "group": "4_repository@4"
+        },
+        {
+          "command": "repolens.pull",
+          "when": "view == repolens.changes && (viewItem == repolens.repo || viewItem == repolens.repoStaged)",
+          "group": "4_repository@5"
+        },
+        {
+          "command": "repolens.push",
+          "when": "view == repolens.changes && (viewItem == repolens.repo || viewItem == repolens.repoStaged)",
+          "group": "4_repository@6"
+        },
+        {
+          "command": "repolens.switchBranch",
+          "when": "view == repolens.changes && (viewItem == repolens.repo || viewItem == repolens.repoStaged)",
+          "group": "4_repository@7"
+        },
+        {
           "command": "repolens.moveToChangelist",
           "when": "view == repolens.changes && (viewItem == repolens.working || viewItem == repolens.index || viewItem == repolens.folder || viewItem == repolens.repo || viewItem == repolens.repoStaged || viewItem =~ /^repolens\\.changelist/)",
           "group": "5_changelists@1"
@@ -431,6 +511,22 @@
       ],
       "commandPalette": [
         {
+          "command": "repolens.fetch",
+          "when": "repolens.hasRepositories"
+        },
+        {
+          "command": "repolens.pull",
+          "when": "repolens.hasRepositories"
+        },
+        {
+          "command": "repolens.push",
+          "when": "repolens.hasRepositories"
+        },
+        {
+          "command": "repolens.switchBranch",
+          "when": "repolens.hasRepositories"
+        },
+        {
           "command": "repolens.openChange",
           "when": "false"
         },
@@ -445,6 +541,10 @@
         {
           "command": "repolens.discard",
           "when": "false"
+        },
+        {
+          "command": "repolens.discardSelected",
+          "when": "repolens.hasDiscardableSelection"
         },
         {
           "command": "repolens.unstage",
