@@ -1,6 +1,7 @@
 'use strict';
 
-require('../src/i18n').setLanguage('zh-cn');
+const { setLanguage, t } = require('../src/i18n');
+setLanguage('zh-cn');
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -8,6 +9,9 @@ const { createWorkflows } = require('../src/workflows');
 
 const uri = fsPath => ({ scheme: 'file', fsPath, toString() { return `file://${fsPath}`; } });
 const change = (file, status) => ({ uri: uri(file), status });
+const stagedRepo = root => ({
+    rootUri: uri(root), state: { HEAD: { name: 'main' }, indexChanges: [change(`${root}/staged.go`, 0)] }
+});
 
 function fixture(options = {}) {
     const root = '/workspace/repo';
@@ -151,27 +155,76 @@ test('commit uses one chosen repo, exact staged content and no all/amend/push op
     assert.match(f.calls.warnings[0].details.detail, /未暂存的内容不会被包含/);
 });
 
-test('commit with no node picks only repositories with staged files', async () => {
+test('commit with no node opens the one staged repository directly', async () => {
     const f = fixture();
     f.repositories.unshift({ rootUri: uri('/workspace/clean'), state: { indexChanges: [], workingTreeChanges: [] } });
     await f.workflows.commit();
-    assert.equal(f.calls.picks[0].items.length, 1);
-    assert.equal(f.calls.commit[0].repoKey, 'file:///workspace/repo');
+    assert.equal(f.calls.picks.length, 0);
+    assert.equal(f.calls.inputs.length, 1);
+    assert.match(f.calls.inputs[0].title, /repo · feature\/work/);
+    assert.match(f.calls.warnings[0].details.detail, /\/workspace\/repo/);
+    assert.deepEqual(f.calls.commit.map(call => call.repoKey), ['file:///workspace/repo']);
+});
+
+test('commit with no node and no staged changes explains staging and checked-file commit', async () => {
+    const f = fixture();
+    f.repositories[0].state.indexChanges = [];
+    f.select([f.node()]);
+    await f.workflows.commit();
+    assert.equal(f.calls.picks.length + f.calls.inputs.length + f.calls.commit.length + f.calls.add.length, 0);
+    assert.deepEqual(f.calls.info, [t('No staged changes. Stage files first or use Commit Selected Files (Working Tree)… to commit checked files.')]);
+});
+
+test('commit with no node chooses only among staged repositories and commits exactly the one picked', async () => {
+    const other = stagedRepo('/workspace/other');
+    const f = fixture({ pick: items => items.find(item => item.repoKey === other.rootUri.toString()) });
+    f.repositories.push({ rootUri: uri('/workspace/clean'), state: { indexChanges: [] } }, other);
+    await f.workflows.commit();
+    assert.equal(f.calls.picks.length, 1);
+    assert.deepEqual(f.calls.picks[0].items.map(item => [item.label, item.description, item.detail]), [
+        ['repo', 'feature/work', '/workspace/repo'], ['other', 'main', '/workspace/other']
+    ]);
+    assert.match(f.calls.inputs[0].title, /other · main/);
+    assert.match(f.calls.warnings[0].details.detail, /\/workspace\/other/);
+    assert.deepEqual(f.calls.commit.map(call => call.repoKey), [other.rootUri.toString()]);
+});
+
+test('contextual commit with no staged files in the specified repository does not fall back', async () => {
+    const f = fixture();
+    f.repositories[0].state.indexChanges = [];
+    f.repositories.push(stagedRepo('/workspace/other'));
+    await f.workflows.commit(f.repoNode);
+    assert.equal(f.calls.picks.length + f.calls.inputs.length + f.calls.commit.length, 0);
+    assert.deepEqual(f.calls.info, ['此仓库没有已暂存的文件。']);
+});
+
+test('commit does not fall back if the staged repository chosen in the picker closes', async () => {
+    const f = fixture({ pick(items, count, repositories) {
+        repositories.shift();
+        return items[0];
+    } });
+    f.repositories.push(stagedRepo('/workspace/other'));
+    await f.workflows.commit();
+    assert.equal(f.calls.picks.length, 1);
+    assert.equal(f.calls.inputs.length + f.calls.commit.length, 0);
+    assert.deepEqual(f.calls.info, [t('The repository or file changed. Refresh and try again.')]);
 });
 
 test('commit cancels at repository choice, message or confirmation without mutations', async () => {
     for (const cancel of ['pick', 'input', 'confirm']) {
         const f = fixture({ cancel });
+        if (cancel === 'pick') f.repositories.push(stagedRepo('/workspace/other'));
         await f.workflows.commit(cancel === 'pick' ? undefined : f.repoNode);
         assert.equal(f.calls.commit.length + f.calls.add.length, 0, cancel);
+        assert.equal(f.calls.info.length, 0, cancel);
     }
     const f = fixture({ message: '   ' });
     await f.workflows.commit(f.repoNode);
     assert.equal(f.calls.commit.length, 0);
 });
 
-test('commit rejects staged path/status and HEAD changes, conflicts and rebase after prompting', async () => {
-    for (const race of ['path', 'status', 'head', 'conflict', 'rebase']) {
+test('commit rejects staged path/status and HEAD changes, conflicts, rebase and removed repos after prompting', async () => {
+    for (const race of ['path', 'status', 'head', 'conflict', 'rebase', 'removed']) {
         const f = fixture({ confirm(repositories, action) {
             const state = repositories[0].state;
             if (race === 'path') state.indexChanges.push(change('/workspace/repo/new.go', 1));
@@ -179,8 +232,10 @@ test('commit rejects staged path/status and HEAD changes, conflicts and rebase a
             if (race === 'head') state.HEAD.commit = 'changed';
             if (race === 'conflict') state.mergeChanges.push(change('/workspace/repo/conflict.go', 18));
             if (race === 'rebase') state.rebaseCommit = { hash: 'abcdef' };
+            if (race === 'removed') repositories.shift();
             return action;
         } });
+        f.repositories.push(stagedRepo('/workspace/other'));
         await f.workflows.commit(f.repoNode);
         assert.equal(f.calls.commit.length, 0, race);
         assert.equal(f.calls.info.length, 1, race);

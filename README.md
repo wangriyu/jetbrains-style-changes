@@ -40,7 +40,11 @@ You can also run **JetBrains-style Changes: Open JetBrains-style Changes** from 
 
 ## Commit and Stash scope
 
-**Commit Selected Files (Working Tree)… commits complete current file contents, including unstaged edits in those selected files.** To commit only already staged content, use **Commit Staged Files in This Repository…** instead.
+Check files in **All Changes** and click **✓** or choose **… → Commit Selected Files (Working Tree)…**. With the view focused, press `Cmd+Enter` on macOS or `Ctrl+Enter` on Windows and Linux. The confirmation lists the checked files. **The commit includes their complete working-tree contents, including unstaged edits.**
+
+To commit only staged content, choose **… → Commit Staged Changes…**. This action is disabled when all staging areas are empty. If several repositories have staged changes, pick one by path and branch.
+
+Title-bar actions for selected files use the checkboxes even when another row has focus. Right-click a file, folder or repository to act on that specific item.
 
 A selection spanning multiple repositories requires choosing one repository before commit or Stash. The extension does not automatically commit across repositories.
 
@@ -96,7 +100,9 @@ The Marketplace extension ID is **`wangriyu.jetbrains-style-changes`**. If you u
 - 在 Source Control 的 `…` 菜单启用 **全部变更**，原生 Changes、Repositories 和汇总视图共用一个入口。
 - 支持“按状态分组”和“按变更列表分组”。在 `…` 菜单新建 Changelist；列表可包含多个仓库的文件，支持右键移动和拖拽，重载后保留归属。
 - 勾选和移动文件只改变选择范围或逻辑分组，不自动执行 `git add`。
-- **提交所选文件完整内容**会包含这些文件里尚未暂存的修改。若只想提交已暂存片段，使用**提交此仓库的已暂存文件**。
+- 在**全部变更**中勾选文件，点击 **✓** 或 **… → 提交所选文件完整内容…**。焦点在变更列表时，macOS 可按 `Cmd+Enter`，Windows 和 Linux 可按 `Ctrl+Enter`。提交包含已勾选文件的全部工作区修改，包括未暂存的部分。确认前请核对仓库、分支和文件清单。
+- 若只想提交已暂存的内容，使用 **… → 提交已暂存的更改…**。所有仓库暂存区都为空时该项置灰。多个仓库有暂存内容时，按路径和分支选择一个仓库。
+- 工具栏的提交所选文件、Stash 所选文件和移动到变更列表都按勾选范围操作。右键菜单按点击的文件、目录或仓库操作。
 - **仅 Stash 所选文件**保存所选路径的暂存、未暂存与未跟踪内容，保留其他文件的状态；需要恢复原暂存状态时使用 `git stash apply --index`。
 - 勾选工作区文件，在 **全部变更** 的 `…` 菜单或命令面板选择 **放弃所选更改…**，确认仓库、分支和路径后执行。已跟踪文件恢复到暂存区版本，未跟踪文件按 `git.discardUntrackedChangesToTrash` 设置移除，已暂存更改会保留。跨仓勾选时每次选择一个仓库。可在键盘快捷方式中为 `repolens.discardSelected` 绑定快捷键。
 - 右键仓库行可直接运行 **从远端获取…**、**从远端拉取…**、**推送到远端…** 或 **切换分支…**。也可通过 **全部变更** 的 `…` 菜单或命令面板，按路径和当前分支从已打开的仓库中选择目标，再按 VS Code 原生 Git 提示完成操作。

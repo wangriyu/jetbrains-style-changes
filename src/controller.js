@@ -142,6 +142,18 @@ class RepoLensController {
       'repolens.stage': node => this.workflows.stage(node),
       'repolens.stageSelected': () => this.workflows.stageSelected(),
       'repolens.unstageSelected': () => this.workflows.unstageSelected(),
+      // View titles receive the focused tree item in some editors. Only row
+      // actions may use that item to choose files or a target repository.
+      'repolens.commitChecked': () => this.workflows.commitSelected(),
+      'repolens.stashChecked': () => this.workflows.stashSelected(),
+      'repolens.moveCheckedToChangelist': () => this.moveToChangelist(),
+      'repolens.commitStaged': () => this.workflows.commit(),
+      'repolens.createStashFromTitle': () => this.workflows.createStash(),
+      'repolens.applyStashFromTitle': () => this.workflows.applyStash(),
+      'repolens.fetchFromTitle': () => this.workflows.fetch(),
+      'repolens.pullFromTitle': () => this.workflows.pull(),
+      'repolens.pushFromTitle': () => this.workflows.push(),
+      'repolens.switchBranchFromTitle': () => this.workflows.switchBranch(),
       'repolens.commit': node => this.workflows.commit(node),
       'repolens.commitSelected': node => this.workflows.commitSelected(node),
       'repolens.stashSelected': node => this.workflows.stashSelected(node),
@@ -264,7 +276,11 @@ class RepoLensController {
       this.tree.message = t('{0}: {1} / {2} files{3}', [status, this.filterText].filter(Boolean).join(' · '),
         this.model.matchedFiles, this.model.totalFiles, selected.length ? t(' · {0} selected', selected.length) : '');
     } else if (selected.length) {
-      this.tree.message = t('{0} selected. Stage or unstage these files.', selected.length);
+      const files = new Set(selected.map(node => node.uri.toString())).size;
+      const repositories = new Set(selected.map(node => node.repoKey)).size;
+      this.tree.message = t('{0} selected in {1}. Commit, stage or stash checked files.',
+        t(files === 1 ? '{0} file' : '{0} files', files),
+        t(repositories === 1 ? '{0} repository' : '{0} repositories', repositories));
     } else {
       this.tree.message = this.model.totalFiles === 0 ? t('No local changes.') : undefined;
     }
@@ -274,6 +290,7 @@ class RepoLensController {
       'repolens.hasDiscardableSelection': selected.some(node => node.kind === 'working'
         && !this.submodules?.get(node.repoKey)?.has(node.uri.fsPath)),
       'repolens.hasIndexSelection': selected.some(node => node.kind === 'index'),
+      'repolens.hasStagedChanges': this.snapshots.some(repo => repo.index.length > 0),
       'repolens.hasRepositories': Boolean(this.api.repositories?.length),
       'repolens.hasFilter': Boolean(this.filterText || this.filterStatus !== 'all'),
       'repolens.grouping': this.grouping,

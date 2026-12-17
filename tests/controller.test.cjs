@@ -282,6 +282,36 @@ test('checking a parent selects its eligible files while conflicts remain unsele
   assert.deepEqual(f.controller.selectedNodes(), []);
 });
 
+test('staged title action tracks the Git index independently of checked files and filters', async t => {
+  const repo = repository('/workspace/repo', { workingTreeChanges: [change('/workspace/repo/file.txt', 5)] });
+  const f = await fixture(t, { repositories: [repo] }).start();
+  const { commands, menus } = require('../package.json').contributes;
+  const staged = commands.find(item => item.command === 'repolens.commitStaged');
+  assert.ok(menus['view/title'].some(item => item.command === staged.command));
+  const enabled = () => f.calls.commands.findLast(call =>
+    call.id === 'setContext' && call.args[0] === staged.enablement)?.args[1];
+  f.controller.changeChecks({ items: [[f.controller.model.roots[0], f.vscode.TreeItemCheckboxState.Checked]] });
+  assert.equal(enabled(), false);
+  repo.state.indexChanges = [change('/workspace/repo/file.txt', 0)];
+  f.controller.refreshFromGit();
+  f.controller.changeChecks({ items: [[f.controller.model.roots[0], f.vscode.TreeItemCheckboxState.Checked]] });
+  assert.match(message(f.view), /1 个仓库中勾选 1 个文件/);
+  f.controller.applyFilter('hidden');
+  assert.equal(enabled(), true);
+  repo.state.indexChanges = [];
+  f.controller.refreshFromGit();
+  assert.equal(enabled(), false);
+});
+
+test('commit shortcut only applies to checked files in the focused changes view', () => {
+  const { keybindings, menus } = require('../package.json').contributes;
+  const action = menus['view/title'].find(entry => entry.group === 'navigation@3');
+  const binding = keybindings.find(item => item.command === action.command);
+  assert.equal(binding.key, 'ctrl+enter');
+  assert.equal(binding.mac, 'cmd+enter');
+  assert.equal(binding.when, 'focusedView == repolens.changes && repolens.hasSelection && !inputFocus');
+});
+
 test('switching layout preserves stable file IDs and the selected file', async t => {
   const f = await fixture(t).start();
   const before = await files(f.controller);

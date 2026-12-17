@@ -134,23 +134,29 @@ function createWorkflows({ vscode, getGit, refresh, getSelectedNodes, getNodeFil
         return run("Unstage selected files", () => selectedFiles(list(getSelectedNodes()).filter(node => node?.kind === 'index'), 'index', 'revert'));
     }
 
-    async function chooseRepo(node, predicate, prompt) {
-        if (node !== undefined) {
-            if (node?.type === 'file') return findFile(node)?.repo;
-            if (!['repo', 'group'].includes(node?.type) || typeof node.repoKey !== 'string') return undefined;
-            return findRepo(node.repoKey);
-        }
-        const choices = repositories().filter(predicate).map(repo => ({
+    function repoForNode(node) {
+        if (node?.type === 'file') return findFile(node)?.repo;
+        if (!['repo', 'group'].includes(node?.type) || typeof node.repoKey !== 'string') return undefined;
+        return findRepo(node.repoKey);
+    }
+
+    function pickRepo(repos, prompt) {
+        return vscode.window.showQuickPick(repos.map(repo => ({
             label: path.basename(repo.rootUri.fsPath),
             description: branchOf(repo),
             detail: repo.rootUri.fsPath,
             repoKey: keyOf(repo)
-        }));
-        if (choices.length === 0) {
+        })), { placeHolder: prompt, ignoreFocusOut: true });
+    }
+
+    async function chooseRepo(node, predicate, prompt) {
+        if (node !== undefined) return repoForNode(node);
+        const repos = repositories().filter(predicate);
+        if (repos.length === 0) {
             await info(t("No repositories meet the requirements for this action."));
             return undefined;
         }
-        const selected = await vscode.window.showQuickPick(choices, { placeHolder: prompt, ignoreFocusOut: true });
+        const selected = await pickRepo(repos, prompt);
         return selected ? findRepo(selected.repoKey) : undefined;
     }
 
@@ -179,8 +185,23 @@ function createWorkflows({ vscode, getGit, refresh, getSelectedNodes, getNodeFil
 
     async function commit(node) {
         return run("Commit staged files", async () => {
-            const repo = await chooseRepo(node, repo => list(repo.state.indexChanges).length > 0, t("Select a repository to commit staged files"));
-            if (!repo) return node === undefined ? undefined : stale();
+            let repo;
+            if (node !== undefined) {
+                repo = repoForNode(node);
+            } else {
+                const staged = repositories().filter(repo => list(repo.state.indexChanges).length > 0);
+                if (staged.length === 0) {
+                    return info(t("No staged changes. Stage files first or use Commit Selected Files (Working Tree)… to commit checked files."));
+                }
+                if (staged.length === 1) {
+                    repo = staged[0];
+                } else {
+                    const choice = await pickRepo(staged, t("Select a repository to commit staged files"));
+                    if (!choice) return undefined;
+                    repo = findRepo(choice.repoKey);
+                }
+            }
+            if (!repo) return stale();
             if (hasConflict(repo)) return info(t("This repository has merge conflicts. Resolve them first."));
             if (repo.state.rebaseCommit) return info(t("This repository is rebasing. Use the native Git commands to continue or complete the rebase."));
             if (!canCommit(repo)) return info(t("This repository has no staged files."));
@@ -188,7 +209,7 @@ function createWorkflows({ vscode, getGit, refresh, getSelectedNodes, getNodeFil
             const repoKey = keyOf(repo);
             const count = list(repo.state.indexChanges).length;
             const message = await vscode.window.showInputBox({
-                title: t('Commit {0}', path.basename(repo.rootUri.fsPath)),
+                title: t('Commit {0}', `${path.basename(repo.rootUri.fsPath)} · ${branchOf(repo)}`),
                 prompt: t("Enter a commit message; only staged content in this repository will be committed"),
                 ignoreFocusOut: true,
                 validateInput: value => value.trim() ? undefined : t("The commit message cannot be empty.")
