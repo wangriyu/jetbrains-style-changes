@@ -1,3 +1,10 @@
+# 0.2.6
+
+- Commit checked files from the All Changes menu or with `Cmd+Enter` on macOS and `Ctrl+Enter` on Windows and Linux.
+- Keep checked-file commits, stashes and changelist moves scoped to the checkboxes even when another tree row has focus.
+- Disable the staged commit menu when nothing is staged. Choose a repository when several have staged changes.
+- Keep repository actions in the view menu independent of the focused row. Context menus retain their explicit target.
+
 # 0.2.5
 
 - Discard checked working-tree changes from the All Changes menu. Review the repository and file list before confirming. Staged changes are preserved.

@@ -197,6 +197,8 @@ async function run() {
       const commands = await vscode.commands.getCommands(true);
       for (const command of ['createChangelist', 'renameChangelist', 'deleteChangelist', 'activateChangelist',
         'moveToChangelist', 'commitSelected', 'stashSelected', 'discardSelected',
+        'commitChecked', 'commitStaged', 'stashChecked', 'moveCheckedToChangelist',
+        'createStashFromTitle', 'applyStashFromTitle', 'fetchFromTitle', 'pullFromTitle', 'pushFromTitle', 'switchBranchFromTitle',
         'fetch', 'pull', 'push', 'switchBranch']) {
         assert.ok(commands.includes(`repolens.${command}`), `Missing ${command} command`);
       }
